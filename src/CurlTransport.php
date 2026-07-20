@@ -7,7 +7,7 @@ final class CurlTransport implements TransportInterface
     public function send(string $url, mixed $payload, array $headers): TransportResponse
     {
         $body = is_string($payload) ? $payload : Utils::safeJsonEncode($payload);
-        $allHeaders = ['Content-Type: application/json'];
+        $allHeaders = ['Content-Type: application/json', 'User-Agent: lognitor-php/1.0.0'];
         foreach ($headers as $key => $value) {
             $allHeaders[] = "$key: $value";
         }
@@ -28,9 +28,8 @@ final class CurlTransport implements TransportInterface
         ]);
 
         $response = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
 
         if (!is_string($response)) {
             return new TransportResponse(0, []);

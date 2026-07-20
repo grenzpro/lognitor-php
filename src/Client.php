@@ -101,7 +101,7 @@ class Client
                 $level = match (true) {
                     ($errno & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR)) !== 0 => 'fatal',
                     ($errno & (E_WARNING | E_CORE_WARNING | E_COMPILE_WARNING | E_USER_WARNING)) !== 0 => 'warn',
-                    ($errno & (E_NOTICE | E_USER_NOTICE | E_STRICT)) !== 0 => 'info',
+                    ($errno & (E_NOTICE | E_USER_NOTICE)) !== 0 => 'info',
                     ($errno & (E_DEPRECATED | E_USER_DEPRECATED)) !== 0 => 'debug',
                     default => 'error',
                 };
@@ -169,7 +169,8 @@ class Client
                 $before = $this->batchBuffer->length();
                 $this->batchBuffer->flush();
                 if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3) break;
+                    if (++$stalls > 3)
+                        break;
                 } else {
                     $stalls = 0;
                 }
@@ -192,15 +193,30 @@ class Client
     }
 
     /** @param array<string, mixed> $options */
-    public function debug(string $message, array $options = []): string { return $this->log('debug', $message, $options); }
+    public function debug(string $message, array $options = []): string
+    {
+        return $this->log('debug', $message, $options);
+    }
     /** @param array<string, mixed> $options */
-    public function info(string $message, array $options = []): string { return $this->log('info', $message, $options); }
+    public function info(string $message, array $options = []): string
+    {
+        return $this->log('info', $message, $options);
+    }
     /** @param array<string, mixed> $options */
-    public function warn(string $message, array $options = []): string { return $this->log('warn', $message, $options); }
+    public function warn(string $message, array $options = []): string
+    {
+        return $this->log('warn', $message, $options);
+    }
     /** @param array<string, mixed> $options */
-    public function error(string $message, array $options = []): string { return $this->log('error', $message, $options); }
+    public function error(string $message, array $options = []): string
+    {
+        return $this->log('error', $message, $options);
+    }
     /** @param array<string, mixed> $options */
-    public function fatal(string $message, array $options = []): string { return $this->log('fatal', $message, $options); }
+    public function fatal(string $message, array $options = []): string
+    {
+        return $this->log('fatal', $message, $options);
+    }
 
     /** @param array<string, mixed> $options */
     private function logInternal(string $level, string $message, array $options): string
@@ -253,19 +269,27 @@ class Client
         $svc = $this->childOverrides['service'] ?? $this->config->service;
         $env = $this->childOverrides['environment'] ?? $this->config->environment;
         $ver = $this->childOverrides['version'] ?? $this->config->version;
-        if ($svc) $payload['service'] = $svc;
-        if ($env) $payload['environment'] = $env;
-        if ($ver) $payload['version'] = $ver;
-        if ($this->releaseId) $payload['release_id'] = $this->releaseId;
-        if (!empty($this->deployCtx)) $payload['deploy'] = $this->deployCtx;
+        if ($svc)
+            $payload['service'] = $svc;
+        if ($env)
+            $payload['environment'] = $env;
+        if ($ver)
+            $payload['version'] = $ver;
+        if ($this->releaseId)
+            $payload['release_id'] = $this->releaseId;
+        if (!empty($this->deployCtx))
+            $payload['deploy'] = $this->deployCtx;
 
         if ($this->user) {
             $payload['user'] = $this->user;
             $payload['user_id'] = $this->user['id'] ?? null;
         }
-        if ($this->sessionId) $payload['session_id'] = $this->sessionId;
-        if (!empty($this->globalContext)) $payload['metadata'] = $this->globalContext;
-        if (!empty($this->globalTags)) $payload['tags'] = $this->globalTags;
+        if ($this->sessionId)
+            $payload['session_id'] = $this->sessionId;
+        if (!empty($this->globalContext))
+            $payload['metadata'] = $this->globalContext;
+        if (!empty($this->globalTags))
+            $payload['tags'] = $this->globalTags;
 
         // Child overrides
         if (!empty($this->childOverrides['metadata'])) {
@@ -276,9 +300,25 @@ class Client
         }
 
         // Per-log options
-        foreach (['metadata', 'tags', 'user', 'request', 'perf', 'deploy', 'trace', 'action',
-                   'fingerprint', 'session_id', 'release_id', 'request_id', 'breadcrumbs',
-                   'notify', 'notify_channels', 'source', 'device'] as $key) {
+        foreach ([
+            'metadata',
+            'tags',
+            'user',
+            'request',
+            'perf',
+            'deploy',
+            'trace',
+            'action',
+            'fingerprint',
+            'session_id',
+            'release_id',
+            'request_id',
+            'breadcrumbs',
+            'notify',
+            'notify_channels',
+            'source',
+            'device'
+        ] as $key) {
             if (isset($options[$key])) {
                 if ($key === 'metadata') {
                     $payload['metadata'] = array_merge($payload['metadata'] ?? [], $options[$key]);
@@ -299,12 +339,14 @@ class Client
             }
         }
 
-        if ($errorCtx) $payload['error'] = $errorCtx;
+        if ($errorCtx)
+            $payload['error'] = $errorCtx;
 
         // Caller info
         if ($this->config->captureCallerInfo && !isset($payload['source'])) {
             $source = Utils::getCallerInfo(['lognitor/src/', 'Lognitor.php', 'Client.php']);
-            if ($source) $payload['source'] = $source;
+            if ($source)
+                $payload['source'] = $source;
         }
 
         // Breadcrumbs for error/fatal
@@ -341,14 +383,16 @@ class Client
         // Per-log beforeSend
         if (isset($options['before_send']) && is_callable($options['before_send'])) {
             $result = ($options['before_send'])($payload);
-            if ($result === null) return '';
+            if ($result === null)
+                return '';
             $payload = $result;
         }
 
         // Global beforeSend
         if ($this->config->beforeSend !== null) {
             $result = ($this->config->beforeSend)($payload);
-            if ($result === null) return '';
+            if ($result === null)
+                return '';
             $payload = $result;
         }
 
@@ -423,7 +467,8 @@ class Client
                 $file->next();
             }
             $idx = $lineNumber - 1;
-            if ($idx < 0 || $idx >= count($lines)) return [];
+            if ($idx < 0 || $idx >= count($lines))
+                return [];
             $start = max(0, $idx - $contextLines);
             $end = min(count($lines) - 1, $idx + $contextLines);
             return [
@@ -439,10 +484,17 @@ class Client
     // --- Context ---
 
     /** @param array<string, mixed> $user */
-    public function setUser(array $user): void { $this->user = $user; }
-    public function clearUser(): void { $this->user = null; }
+    public function setUser(array $user): void
+    {
+        $this->user = $user;
+    }
+    public function clearUser(): void
+    {
+        $this->user = null;
+    }
     /** @param array<string, mixed> $ctx */
-    public function setContext(array $ctx): void {
+    public function setContext(array $ctx): void
+    {
         try {
             $cloned = json_decode(json_encode($ctx), true) ?? $ctx;
             $this->globalContext = array_merge($this->globalContext, $cloned);
@@ -451,8 +503,14 @@ class Client
         }
     }
     /** @param list<string> $tags */
-    public function setTags(array $tags): void { $this->globalTags = $tags; }
-    public function setSession(string $sessionId): void { $this->sessionId = $sessionId; }
+    public function setTags(array $tags): void
+    {
+        $this->globalTags = $tags;
+    }
+    public function setSession(string $sessionId): void
+    {
+        $this->sessionId = $sessionId;
+    }
 
     /** @param array<string, mixed>|null $data */
     public function addBreadcrumb(
@@ -462,7 +520,10 @@ class Client
         string $level = 'info',
         ?array $data = null,
     ): void {
-        try { $this->breadcrumbs->add($type, $category, $message, $level, $data); } catch (\Throwable $e) {}
+        try {
+            $this->breadcrumbs->add($type, $category, $message, $level, $data);
+        } catch (\Throwable $e) {
+        }
     }
 
     public function addIntegration(IntegrationInterface $integration): void
@@ -476,25 +537,30 @@ class Client
         }
     }
 
-    public function flush(): void {
+    public function flush(): void
+    {
         try {
             $stalls = 0;
             while ($this->batchBuffer->length() > 0) {
                 $before = $this->batchBuffer->length();
                 $this->batchBuffer->flush();
                 if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3) break;
+                    if (++$stalls > 3)
+                        break;
                 } else {
                     $stalls = 0;
                 }
             }
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+        }
     }
 
     public function shutdown(): void
     {
         try {
-            foreach ($this->integrations as $i) { $i->teardown(); }
+            foreach ($this->integrations as $i) {
+                $i->teardown();
+            }
 
             // Flush dedup summaries
             foreach ($this->dedupMap as $fp => $entry) {
@@ -512,16 +578,24 @@ class Client
                 $before = $this->batchBuffer->length();
                 $this->batchBuffer->flush();
                 if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3) break;
+                    if (++$stalls > 3)
+                        break;
                 } else {
                     $stalls = 0;
                 }
             }
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+        }
     }
 
-    public function pause(): void { $this->batchBuffer->pause(); }
-    public function resume(): void { $this->batchBuffer->resume(); }
+    public function pause(): void
+    {
+        $this->batchBuffer->pause();
+    }
+    public function resume(): void
+    {
+        $this->batchBuffer->resume();
+    }
 
     /** @param array<string, mixed> $options */
     public function reconfigure(array $options): void
@@ -542,7 +616,8 @@ class Client
             if (isset($options['release_id']) || isset($options['releaseId'])) {
                 $this->releaseId = $this->config->releaseId;
             }
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+        }
     }
 
     // --- Heartbeat ---
@@ -567,7 +642,8 @@ class Client
                 'url' => $options['url'] ?? null,
                 'screenshot' => $options['screenshot'] ?? null,
             ], ['X-API-Key' => $this->config->apiKey]);
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+        }
     }
 
     // --- Release ---
@@ -636,12 +712,16 @@ class Client
                 ['requests' => $entries],
                 ['X-API-Key' => $this->config->apiKey],
             );
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+        }
     }
 
     // --- Internals ---
 
-    public function getConfig(): Config { return $this->config; }
+    public function getConfig(): Config
+    {
+        return $this->config;
+    }
 
     /** @return list<array<string, mixed>> */
     public function drainPreInitBuffer(): array
@@ -670,7 +750,12 @@ class Client
         }
     }
 
-    private function consoleWarn(string $msg): void { error_log($msg); }
-    private function consoleError(string $msg): void { error_log($msg); }
+    private function consoleWarn(string $msg): void
+    {
+        error_log($msg);
+    }
+    private function consoleError(string $msg): void
+    {
+        error_log($msg);
+    }
 }
-

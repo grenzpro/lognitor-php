@@ -3,3 +3,5 @@
 /.phpunit.cache/
 /.phpstan/
 /phpunit.xml
+
+.DS_Store
