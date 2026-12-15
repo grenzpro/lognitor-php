@@ -55,6 +55,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Report Exceptions
+    |--------------------------------------------------------------------------
+    |
+    | Send every exception Laravel reports (the ones it writes to its log) to
+    | Lognitor. Exceptions in Laravel's dontReport list are skipped, as usual.
+    |
+    */
+    'report_exceptions' => (bool) env('LOGNITOR_REPORT_EXCEPTIONS', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Middleware Options
     |--------------------------------------------------------------------------
     */

@@ -62,7 +62,8 @@ class LognitorMiddleware
     {
         $this->loadConfig();
 
-        $path = Utils::scrubUrl($request->path());
+        // Laravel's path() is "/" for the home page and "orders/1" elsewhere.
+        $path = ltrim(Utils::scrubUrl($request->path()), '/');
         foreach ($this->ignoreRoutes as $ignored) {
             if (str_starts_with($path, ltrim($ignored, '/'))) {
                 return $next($request);
@@ -89,12 +90,9 @@ class LognitorMiddleware
             'method' => $method, 'path' => $path, 'request_id' => $requestId,
         ]);
 
-        try {
-            $response = $next($request);
-        } catch (\Throwable $e) {
-            Lognitor::captureException($e, ['request_id' => $requestId]);
-            throw $e;
-        }
+        // Exceptions are reported through Laravel's exception handler (see the service
+        // provider); catching them here as well would send each one twice.
+        $response = $next($request);
 
         $duration = (microtime(true) - $startTime) * 1000;
         $status = $response->getStatusCode();
@@ -108,7 +106,7 @@ class LognitorMiddleware
                 'method' => $method,
                 'path' => "/{$path}",
                 'status_code' => $status,
-                'duration_ms' => $duration,
+                'duration_ms' => (int) round($duration), // the API stores whole milliseconds
                 'request_id' => $requestId,
                 'route' => $request->route()?->uri() ?? "/{$path}",
                 'ip' => $request->ip(),

@@ -188,8 +188,9 @@ try {
     ]);
 }
 
-// PHP errors (E_WARNING, E_NOTICE, etc.) are captured automatically
-// via set_error_handler when the SDK is initialized.
+// PHP errors (E_WARNING, E_NOTICE, etc.) are captured automatically via
+// set_error_handler when the SDK is initialized, then passed on to the
+// previous handler (or PHP's default). Laravel: see the Laravel section.
 
 // Fatal errors are captured via register_shutdown_function.
 ```
@@ -302,52 +303,68 @@ echo $release['release_id'];
 
 ## Laravel Integration
 
-### 1. Publish Config
+Works with Laravel 10, 11, 12 and 13. The service provider is discovered automatically.
 
-The service provider auto-registers. Publish the config file:
+1. Install the package and add your project's API key to `.env`:
+
+   ```bash
+   composer require lognitor/lognitor
+   ```
+
+   ```env
+   LOGNITOR_API_KEY=your-api-key
+   LOGNITOR_SERVICE=my-laravel-app   # optional, defaults to APP_NAME
+   LOGNITOR_ENVIRONMENT=production   # optional, defaults to APP_ENV
+   ```
+
+2. Check the connection:
+
+   ```bash
+   php artisan lognitor:test
+   ```
+
+That's all for errors: every exception Laravel reports (the ones it writes to `storage/logs`) is sent to Lognitor,
+from web requests, queue jobs and Artisan commands. Exceptions in Laravel's `dontReport` list are skipped, and
+Laravel's own error pages and logging don't change. Send your own logs with `Lognitor::info(...)` and friends
+(Laravel's `Log::` facade is not forwarded).
+
+### Request logs (paid plans)
+
+To record every HTTP request (method, path, status, duration), add the middleware.
+
+Laravel 11 and later, in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->append(\Lognitor\Integrations\Laravel\LognitorMiddleware::class);
+})
+```
+
+Laravel 10, in `app/Http/Kernel.php`:
+
+```php
+protected $middleware = [
+    // ...
+    \Lognitor\Integrations\Laravel\LognitorMiddleware::class,
+];
+```
+
+### Options
+
+Publish the config file to change the defaults:
 
 ```bash
 php artisan vendor:publish --tag=lognitor-config
 ```
 
-### 2. Set Environment Variables
+| Option | Default | Description |
+|---|---|---|
+| `report_exceptions` | `true` | Send exceptions Laravel reports (`LOGNITOR_REPORT_EXCEPTIONS`) |
+| `ignore_routes` | `['/health', '/ready']` | Paths the middleware skips |
+| `capture_user` | `false` | Attach the signed-in user's id, email and name to logs |
+| `enabled` | `true` | Turn the SDK off (`LOGNITOR_ENABLED=false`) |
 
-```env
-LOGNITOR_API_KEY=your-api-key
-LOGNITOR_SERVICE=my-laravel-app
-LOGNITOR_ENVIRONMENT=production
-```
-
-### 3. Add Middleware
-
-```php
-// app/Http/Kernel.php
-protected $middleware = [
-    \Lognitor\Integrations\Laravel\LognitorMiddleware::class,
-    // ... other middleware
-];
-```
-
-### 4. Config File
-
-```php
-// config/lognitor.php
-return [
-    'api_key' => env('LOGNITOR_API_KEY'),
-    'service' => env('LOGNITOR_SERVICE', 'my-laravel-app'),
-    'environment' => env('LOGNITOR_ENVIRONMENT', 'production'),
-    'ignore_routes' => ['/health', '/ready'],
-    'capture_user' => true,
-];
-```
-
-### 5. Test the Connection
-
-```bash
-php artisan lognitor:test
-```
-
-**What the middleware captures:** The Laravel middleware sends structured request data (method, path, status, duration, route, IP, user agent) to the `/ingest/requests` endpoint. Unhandled exceptions are captured automatically.
+Without `LOGNITOR_API_KEY` (local development, CI) the SDK stays off and sends nothing.
 
 ---
 

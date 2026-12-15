@@ -62,7 +62,7 @@ class LognitorBundle
             Lognitor::log($level, "{$request->getMethod()} {$path} {$status} {$durationStr}ms", [
                 'request' => [
                     'method' => $request->getMethod(), 'path' => $path,
-                    'status_code' => $status, 'duration_ms' => $duration,
+                    'status_code' => $status, 'duration_ms' => (int) round($duration),
                 ],
                 'request_id' => $this->requestId,
             ]);

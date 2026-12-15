@@ -20,6 +20,8 @@ final class Config
     public bool $autoTruncate;
     public bool $captureCallerInfo;
     public int $maxBreadcrumbs;
+    /** Install PHP error/exception handlers. Frameworks that own them (Laravel) turn this off. */
+    public bool $captureGlobalErrors;
     /** @var callable|null */
     public $beforeSend;
     /** @var list<string> */
@@ -50,6 +52,7 @@ final class Config
         $this->autoTruncate = (bool)($options['auto_truncate'] ?? $options['autoTruncate'] ?? false);
         $this->captureCallerInfo = (bool)($options['capture_caller_info'] ?? $options['captureCallerInfo'] ?? false);
         $this->maxBreadcrumbs = (int)($options['max_breadcrumbs'] ?? $options['maxBreadcrumbs'] ?? 100);
+        $this->captureGlobalErrors = (bool)($options['capture_global_errors'] ?? $options['captureGlobalErrors'] ?? true);
         $this->beforeSend = $options['before_send'] ?? $options['beforeSend'] ?? null;
         $this->redactPatterns = $options['redact_patterns'] ?? $options['redactPatterns'] ?? [];
         $this->scrubUrlParams = $options['scrub_url_params'] ?? $options['scrubUrlParams'] ?? [];

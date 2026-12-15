@@ -66,7 +66,9 @@ class Client
             return;
         }
         if (!$this->config->apiKey) {
-            $this->consoleWarn('Lognitor: No API key provided. Logs will not be sent.');
+            if ($this->config->enabled) {
+                $this->consoleWarn('Lognitor: No API key provided. Logs will not be sent.');
+            }
             return;
         }
 
@@ -76,7 +78,9 @@ class Client
 
         if (!$this->isChild) {
             register_shutdown_function([$this, 'shutdownFlush']);
-            $this->installGlobalErrorHandlers();
+            if ($this->config->captureGlobalErrors) {
+                $this->installGlobalErrorHandlers();
+            }
         }
 
         foreach ($this->config->integrations as $integration) {
@@ -94,39 +98,69 @@ class Client
         }
     }
 
+    /**
+     * Report PHP errors and uncaught exceptions, then hand them on to whatever handler
+     * was installed before (or to PHP's default behaviour), so installing the SDK never
+     * changes how the host application handles them.
+     */
     private function installGlobalErrorHandlers(): void
     {
-        set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline): bool {
-            try {
-                $level = match (true) {
-                    ($errno & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR)) !== 0 => 'fatal',
-                    ($errno & (E_WARNING | E_CORE_WARNING | E_COMPILE_WARNING | E_USER_WARNING)) !== 0 => 'warn',
-                    ($errno & (E_NOTICE | E_USER_NOTICE)) !== 0 => 'info',
-                    ($errno & (E_DEPRECATED | E_USER_DEPRECATED)) !== 0 => 'debug',
-                    default => 'error',
-                };
-                $this->log($level, $errstr, [
-                    'error' => [
-                        'type' => 'PHPError',
-                        'message' => $errstr,
-                        'filename' => $errfile,
-                        'line_number' => $errline,
-                    ],
-                ]);
-            } catch (\Throwable $e) {
-                // swallow
+        $previousErrorHandler = null;
+        $previousErrorHandler = set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline) use (&$previousErrorHandler): bool {
+            if ((error_reporting() & $errno) !== 0) {
+                $this->reportPhpError($errno, $errstr, $errfile, $errline);
+            }
+            if ($previousErrorHandler !== null) {
+                return (bool) $previousErrorHandler($errno, $errstr, $errfile, $errline);
             }
             return false; // Let PHP handle it too
         });
 
-        set_exception_handler(function (\Throwable $exception): void {
+        $previousExceptionHandler = null;
+        $previousExceptionHandler = set_exception_handler(function (\Throwable $exception) use (&$previousExceptionHandler): void {
             try {
                 $this->captureException($exception);
                 $this->batchBuffer->flush();
             } catch (\Throwable $e) {
                 // swallow
             }
+            if ($previousExceptionHandler !== null) {
+                $previousExceptionHandler($exception);
+                return;
+            }
+            // No earlier handler: keep PHP's default report of an uncaught exception.
+            // (Re-throwing from here would call this handler again in a loop.)
+            error_log(sprintf(
+                "PHP Fatal error:  Uncaught %s\n  thrown in %s on line %d",
+                (string) $exception,
+                $exception->getFile(),
+                $exception->getLine(),
+            ));
+            exit(255);
         });
+    }
+
+    private function reportPhpError(int $errno, string $errstr, string $errfile, int $errline): void
+    {
+        try {
+            $level = match (true) {
+                ($errno & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR)) !== 0 => 'fatal',
+                ($errno & (E_WARNING | E_CORE_WARNING | E_COMPILE_WARNING | E_USER_WARNING)) !== 0 => 'warn',
+                ($errno & (E_NOTICE | E_USER_NOTICE)) !== 0 => 'info',
+                ($errno & (E_DEPRECATED | E_USER_DEPRECATED)) !== 0 => 'debug',
+                default => 'error',
+            };
+            $this->log($level, $errstr, [
+                'error' => [
+                    'type' => 'PHPError',
+                    'message' => $errstr,
+                    'filename' => $errfile,
+                    'line_number' => $errline,
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            // swallow
+        }
     }
 
     private function onAuthError(): void
@@ -230,6 +264,9 @@ class Client
         }
         if (!$this->initialized) {
             $id = Utils::uuid();
+            if (count($this->preInitBuffer) >= $this->config->maxQueueSize) {
+                array_shift($this->preInitBuffer); // never grow without bound before init
+            }
             $this->preInitBuffer[] = ['level' => $level, 'message' => $message, 'options' => $options];
             return $id;
         }
