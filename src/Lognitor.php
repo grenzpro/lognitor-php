@@ -126,7 +126,10 @@ final class Lognitor
     /** @param array<string, mixed> $options */
     public static function submitFeedback(array $options): void { self::getInstance()->submitFeedback($options); }
 
-    /** @param array<string, mixed> $options @return array<string, mixed> */
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
     public static function registerRelease(array $options): array { return self::getInstance()->registerRelease($options); }
 
     /** @param array<string, mixed> $options */

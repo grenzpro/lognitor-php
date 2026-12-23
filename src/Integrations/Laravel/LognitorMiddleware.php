@@ -102,7 +102,7 @@ class LognitorMiddleware
             self::$seenRequestIds[$requestId] = true;
 
             $config = Lognitor::getInstance()->getConfig();
-            self::$requestLogBuffer[] = [
+            $entry = [
                 'method' => $method,
                 'path' => "/{$path}",
                 'status_code' => $status,
@@ -120,6 +120,17 @@ class LognitorMiddleware
                 'service' => $config->service ?? null,
                 'version' => $config->version ?? null,
             ];
+            // Sizes in bytes, each only when known: the Content-Length headers, or the content a
+            // buffered response holds. A streamed or file response without one is left out.
+            $requestSize = Utils::requestSizeBytes($request);
+            if ($requestSize !== null) {
+                $entry['request_size_bytes'] = $requestSize;
+            }
+            $responseSize = Utils::responseSizeBytes($response, (string) $method);
+            if ($responseSize !== null) {
+                $entry['response_size_bytes'] = $responseSize;
+            }
+            self::$requestLogBuffer[] = $entry;
 
             if (count(self::$requestLogBuffer) >= 25) {
                 self::flushRequestLogs();

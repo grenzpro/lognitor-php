@@ -71,7 +71,10 @@ final class PsrLogger implements LoggerInterface
         $this->client->log($mapped, (string)$message, $this->buildOptions($context));
     }
 
-    /** @param array<string, mixed> $context @return array<string, mixed> */
+    /**
+     * @param mixed[] $context
+     * @return array<string, mixed>
+     */
     private function buildOptions(array $context): array
     {
         $options = [];

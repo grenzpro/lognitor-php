@@ -29,7 +29,10 @@ final class Redact
         return self::deep($obj, $regexes, $path);
     }
 
-    /** @return list<string> */
+    /**
+     * @param array<mixed> $patterns Built-in names or regexes, from config (unchecked)
+     * @return list<string>
+     */
     private static function getRegexes(array $patterns): array
     {
         $result = [];

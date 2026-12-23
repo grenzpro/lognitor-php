@@ -500,7 +500,11 @@ class Client
             $file->seek(0);
             $lines = [];
             while (!$file->eof()) {
-                $lines[] = rtrim($file->current(), "\n\r");
+                $line = $file->current();
+                if (!is_string($line)) {
+                    return []; // read error
+                }
+                $lines[] = rtrim($line, "\n\r");
                 $file->next();
             }
             $idx = $lineNumber - 1;
@@ -533,9 +537,12 @@ class Client
     public function setContext(array $ctx): void
     {
         try {
-            $cloned = json_decode(json_encode($ctx), true) ?? $ctx;
-            $this->globalContext = array_merge($this->globalContext, $cloned);
+            // Store a JSON round-tripped copy; if $ctx can't be encoded, store it as given.
+            $json = json_encode($ctx);
+            $cloned = $json === false ? null : json_decode($json, true);
+            $this->globalContext = array_merge($this->globalContext, is_array($cloned) ? $cloned : $ctx);
         } catch (\Throwable $e) {
+            // jsonSerialize() of a value in $ctx may throw
             $this->globalContext = array_merge($this->globalContext, $ctx);
         }
     }
@@ -685,7 +692,10 @@ class Client
 
     // --- Release ---
 
-    /** @param array<string, mixed> $options @return array<string, mixed> */
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
     public function registerRelease(array $options): array
     {
         try {

@@ -13,7 +13,10 @@ final class Truncate
 {
     private const DEFAULT_MAX_SIZE = 262144; // 256KB
 
-    /** @param array<string, mixed> $log */
+    /**
+     * @param array<string, mixed> $log
+     * @return array<string, mixed>
+     */
     public static function smartTruncate(array $log, int $maxSize = self::DEFAULT_MAX_SIZE): array
     {
         if (Utils::safeJsonSize($log) <= $maxSize) {
@@ -64,7 +67,10 @@ final class Truncate
         return $log;
     }
 
-    /** @param array<string, mixed> $obj */
+    /**
+     * @param array<mixed> $obj
+     * @return array<mixed>
+     */
     private static function truncateMeta(array $obj, int $maxLen): array
     {
         $r = [];

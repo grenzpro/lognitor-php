@@ -83,7 +83,7 @@ Laravel's own error pages and logging don't change. Send your own logs with `Log
 
 ### Request logs (paid plans)
 
-To record every HTTP request (method, path, status, duration), add the middleware.
+To record every HTTP request (method, path, status, duration, request and response size), add the middleware.
 
 Laravel 11 and later, in `bootstrap/app.php`:
 

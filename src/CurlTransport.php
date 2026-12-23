@@ -46,12 +46,7 @@ final class CurlTransport implements TransportInterface
             }
         }
 
-        $decodedBody = null;
-        try {
-            $decodedBody = json_decode($responseBody, true);
-        } catch (\Throwable $e) {
-            // ignore
-        }
+        $decodedBody = json_decode($responseBody, true); // null when not JSON; never throws
 
         return new TransportResponse($httpCode, $parsedHeaders, $decodedBody);
     }

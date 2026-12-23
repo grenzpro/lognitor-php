@@ -65,12 +65,14 @@ class LognitorServiceProvider extends \Illuminate\Support\ServiceProvider
 
     private function reportExceptions(): void
     {
-        if (!($this->app['config']['lognitor.report_exceptions'] ?? true)) {
+        // make('config') is what $this->app['config'] does; the Application contract
+        // doesn't declare ArrayAccess (the concrete class does).
+        if (!($this->app->make('config')->get('lognitor.report_exceptions') ?? true)) {
             return;
         }
 
         $this->callAfterResolving(\Illuminate\Contracts\Debug\ExceptionHandler::class, function ($handler): void {
-            if (!method_exists($handler, 'reportable')) {
+            if (!is_object($handler) || !method_exists($handler, 'reportable')) {
                 return;
             }
             $handler->reportable(function (\Throwable $e): void {
@@ -93,7 +95,7 @@ class LognitorServiceProvider extends \Illuminate\Support\ServiceProvider
         if (!$this->app->bound('events')) {
             return;
         }
-        $this->app['events']->listen(
+        $this->app->make('events')->listen(
             [
                 'Illuminate\Queue\Events\JobProcessed',
                 'Illuminate\Queue\Events\JobFailed',

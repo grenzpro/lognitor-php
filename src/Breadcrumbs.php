@@ -11,7 +11,7 @@ namespace Lognitor;
 
 final class Breadcrumbs
 {
-    /** @var list<array<string, mixed>> */
+    /** @var array<int, array<string, mixed>|null> Ring buffer; empty slots are null. */
     private array $buffer;
     private int $maxSize;
     private int $pos = 0;
