@@ -44,7 +44,8 @@ class TestCommand extends \Illuminate\Console\Command
             public function __construct(private TransportInterface $inner) {}
             public function send(string $url, mixed $payload, array $headers): TransportResponse
             {
-                return $this->last = $this->inner->send($url, $payload, $headers);
+                // Once: the command reports the first answer, so don't try again when it ends
+                return $this->last ??= $this->inner->send($url, $payload, $headers);
             }
         };
 

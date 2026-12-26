@@ -48,7 +48,7 @@ class Client
         $this->breadcrumbs = new Breadcrumbs($this->config->maxBreadcrumbs);
         $this->releaseId = $this->config->releaseId;
 
-        $transport = $this->config->transport ?? new CurlTransport();
+        $transport = $this->config->transport ?? new CurlTransport(self::runsInConsole() ? 10 : 5);
         $this->batchBuffer = new BatchBuffer(
             $this->config,
             $transport,
@@ -210,11 +210,16 @@ class Client
             }
             $this->dedupMap = [];
 
-            $this->sendAll($this->closed ? 0.0 : self::exitWait());
-            $unsent = $this->batchBuffer->waiting() + $this->requestLogs->waiting();
+            $this->sendAll($this->closed ? 0.0 : self::exitWait(), !$this->closed);
+            $down = $this->batchBuffer->unreachable() || $this->requestLogs->unreachable();
+            $unsent = 0;
+            foreach ([$this->batchBuffer, $this->requestLogs] as $queue) {
+                $unsent += $down ? $queue->length() : $queue->waiting();
+            }
             if ($unsent > 0) {
-                $message = "Lognitor: {$unsent} logs were not sent: the plan's rate limit is reached.";
-                // A website would write this for every page while it is over the limit
+                $why = $down ? "the API can't be reached" : "the plan's rate limit is reached";
+                $message = "Lognitor: {$unsent} logs were not sent: {$why}.";
+                // A website would write this for every page
                 self::runsInConsole() ? $this->consoleWarn($message) : $this->debugLog($message);
             }
         } catch (\Throwable $e) {
@@ -604,16 +609,25 @@ class Client
         return self::runsInConsole() ? 120.0 : 7.0;
     }
 
-    private function sendAll(float $maxWait): void
+    /** With $ending, the process or page is about to end. */
+    private function sendAll(float $maxWait, bool $ending = false): void
     {
-        $deadline = hrtime(true) / 1e9 + $maxWait;
-        $this->batchBuffer->sendAll($maxWait);
-        $this->requestLogs->sendAll(max(0.0, $deadline - hrtime(true) / 1e9));
+        $console = self::runsInConsole();
+        $deadline = BatchBuffer::now() + $maxWait;
+        // How long to go on trying while the API can't be reached. After a page nothing can send the
+        // logs any more, but the visitor may be waiting.
+        $giveUpAt = BatchBuffer::now() + ($console ? 10.0 : 2.0);
+        foreach ([$this->batchBuffer, $this->requestLogs] as $queue) {
+            if ($queue === $this->requestLogs && $this->batchBuffer->unanswered()) {
+                return; // It won't answer these either
+            }
+            $queue->sendAll(max(0.0, $deadline - BatchBuffer::now()), $giveUpAt, $ending && $console);
+        }
     }
 
     /**
-     * Send everything queued. When the plan's rate limit is reached this doesn't wait: the logs
-     * stay queued, and go out later or when the process ends.
+     * Send everything queued. When the plan's rate limit is reached or the API can't be reached,
+     * this doesn't wait: the logs stay queued, and go out later or when the process ends.
      */
     public function flush(): void
     {
@@ -641,7 +655,7 @@ class Client
             }
             $this->dedupMap = [];
 
-            $this->sendAll(self::exitWait());
+            $this->sendAll(self::exitWait(), !$this->isChild);
             $this->closed = !$this->isChild;
         } catch (\Throwable $e) {
         }
@@ -789,8 +803,8 @@ class Client
                 ['requests' => $entries],
                 ['X-API-Key' => $this->config->apiKey],
             );
-        } catch (RateLimitedException $e) {
-            $this->requestLogs->putBack($entries, $e->wait);
+        } catch (NotTakenException $e) {
+            $this->requestLogs->putBack($entries, $e);
         } catch (\Throwable $e) {
         }
     }

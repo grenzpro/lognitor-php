@@ -81,7 +81,7 @@ $client = Lognitor::init([
 | `version`          | `string`         | `null`                            | App version.                                      |
 | `batch_size`       | `int`            | `25`                              | Logs per batch.                                   |
 | `flush_interval`   | `float`          | `5.0`                             | Auto-flush interval in seconds.                   |
-| `max_retries`      | `int`            | `3`                               | Retry count for failed requests.                  |
+| `max_retries`      | `int`            | `3`                               | Quick retries after a network or server error; then one every 30 seconds.                  |
 | `max_queue_size`   | `int`            | `1000`                            | Maximum logs held in memory.                      |
 | `min_level`        | `string \| null` | `null`                            | Minimum log level.                                |
 | `enabled`          | `bool`           | `true`                            | Master switch.                                    |
@@ -439,6 +439,11 @@ of them. `flush()` doesn't wait: call it again later, or let the end of the proc
 script or queue worker waits up to 2 minutes for the limit, a web request at most 7 seconds; what can't be
 sent by then is lost, because nothing lives on between PHP requests. A daily or monthly limit is not tried
 again (`debug` shows it).
+
+While the API can't be reached (no connection, no answer or a server error) the logs of a script or queue
+worker stay queued as well: up to `max_retries` quick tries, then one every 30 seconds, each with the next
+full batch or `flush()`. When it ends it tries for about 10 seconds, and prints how many logs were not sent.
+A web request tries for about 2 seconds, or 5 when the API doesn't answer; what can't be sent by then is lost.
 
 ---
 

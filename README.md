@@ -128,7 +128,7 @@ Without `LOGNITOR_API_KEY` (local development, CI) the SDK stays off and sends n
 | `environment` | `null` | Environment |
 | `batch_size` | `25` | Logs per batch |
 | `flush_interval` | `5.0` | Not used by the PHP SDK: logs are sent every `batch_size` logs and when the process ends |
-| `max_retries` | `3` | Retry count after a network or server error |
+| `max_retries` | `3` | Quick retries after a network or server error; then one every 30 seconds |
 | `min_level` | `null` | Minimum level to send |
 | `redact_patterns` | `[]` | PII patterns to redact |
 | `before_send` | `null` | Transform/filter callback |
@@ -138,6 +138,11 @@ Over your plan's rate limit (requests a minute), logs stay queued and go out whe
 again. A script or queue worker waits up to 2 minutes for that when it ends. A web request waits at most
 7 seconds after its last line, so a very busy site can lose logs over the limit: a larger `batch_size`
 doesn't help there, since each page sends its own batch, but a higher `min_level` or plan does.
+
+While the API can't be reached, a script or queue worker keeps its logs queued (at most `max_queue_size`,
+1,000 by default) and sends them with a later batch or `flush()` once the API is back; when it ends, it
+tries for about 10 seconds. A web request tries for about 2 seconds after its last line, or 5 when the API
+doesn't answer; its logs are then lost.
 
 ## More
 

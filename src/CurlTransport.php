@@ -4,6 +4,11 @@ namespace Lognitor;
 
 final class CurlTransport implements TransportInterface
 {
+    /** @param int $timeout The longest a request may take, in seconds. */
+    public function __construct(private int $timeout = 10)
+    {
+    }
+
     public function send(string $url, mixed $payload, array $headers): TransportResponse
     {
         $body = is_string($payload) ? $payload : Utils::safeJsonEncode($payload);
@@ -22,8 +27,8 @@ final class CurlTransport implements TransportInterface
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => $allHeaders,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => $this->timeout,
+            CURLOPT_CONNECTTIMEOUT => min(5, max(1, $this->timeout - 2)),
             CURLOPT_HEADER => true,
         ]);
 
