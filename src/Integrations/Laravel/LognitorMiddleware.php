@@ -19,12 +19,6 @@ class LognitorMiddleware
     private bool $captureUser = false;
     private bool $configLoaded = false;
 
-    /** @var list<array<string, mixed>> */
-    private static array $requestLogBuffer = [];
-    /** @var array<string, bool> */
-    private static array $seenRequestIds = [];
-    private static bool $timerRegistered = false;
-
     private function loadConfig(): void
     {
         if ($this->configLoaded) {
@@ -34,27 +28,6 @@ class LognitorMiddleware
         if (function_exists('config')) {
             $this->ignoreRoutes = config('lognitor.ignore_routes', ['/health', '/ready']) ?? [];
             $this->captureUser = (bool)(config('lognitor.capture_user', false));
-        }
-
-        // Register shutdown flush once
-        if (!self::$timerRegistered) {
-            self::$timerRegistered = true;
-            register_shutdown_function([self::class, 'flushRequestLogs']);
-        }
-    }
-
-    public static function flushRequestLogs(): void
-    {
-        if (empty(self::$requestLogBuffer)) {
-            return;
-        }
-        try {
-            $entries = self::$requestLogBuffer;
-            self::$requestLogBuffer = [];
-            self::$seenRequestIds = [];
-            Lognitor::sendRequestLogs($entries);
-        } catch (\Throwable $e) {
-            // swallow
         }
     }
 
@@ -98,44 +71,36 @@ class LognitorMiddleware
         $status = $response->getStatusCode();
 
         // Send to /ingest/requests
-        if (!isset(self::$seenRequestIds[$requestId])) {
-            self::$seenRequestIds[$requestId] = true;
-
-            $config = Lognitor::getInstance()->getConfig();
-            $entry = [
-                'method' => $method,
-                'path' => "/{$path}",
-                'status_code' => $status,
-                'duration_ms' => (int) round($duration), // the API stores whole milliseconds
-                'request_id' => $requestId,
-                'route' => $request->route()?->uri() ?? "/{$path}",
-                'ip' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'host' => $request->getHost(),
-                'scheme' => $request->getScheme(),
-                'runtime' => 'php',
-                'runtime_version' => PHP_VERSION,
-                'timestamp' => Utils::isoNow(),
-                'environment' => $config->environment ?? null,
-                'service' => $config->service ?? null,
-                'version' => $config->version ?? null,
-            ];
-            // Sizes in bytes, each only when known: the Content-Length headers, or the content a
-            // buffered response holds. A streamed or file response without one is left out.
-            $requestSize = Utils::requestSizeBytes($request);
-            if ($requestSize !== null) {
-                $entry['request_size_bytes'] = $requestSize;
-            }
-            $responseSize = Utils::responseSizeBytes($response, (string) $method);
-            if ($responseSize !== null) {
-                $entry['response_size_bytes'] = $responseSize;
-            }
-            self::$requestLogBuffer[] = $entry;
-
-            if (count(self::$requestLogBuffer) >= 25) {
-                self::flushRequestLogs();
-            }
+        $config = Lognitor::getInstance()->getConfig();
+        $entry = [
+            'method' => $method,
+            'path' => "/{$path}",
+            'status_code' => $status,
+            'duration_ms' => (int) round($duration), // the API stores whole milliseconds
+            'request_id' => $requestId,
+            'route' => $request->route()?->uri() ?? "/{$path}",
+            'ip' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'host' => $request->getHost(),
+            'scheme' => $request->getScheme(),
+            'runtime' => 'php',
+            'runtime_version' => PHP_VERSION,
+            'timestamp' => Utils::isoNow(),
+            'environment' => $config->environment ?? null,
+            'service' => $config->service ?? null,
+            'version' => $config->version ?? null,
+        ];
+        // Sizes in bytes, each only when known: the Content-Length headers, or the content a
+        // buffered response holds. A streamed or file response without one is left out.
+        $requestSize = Utils::requestSizeBytes($request);
+        if ($requestSize !== null) {
+            $entry['request_size_bytes'] = $requestSize;
         }
+        $responseSize = Utils::responseSizeBytes($response, (string) $method);
+        if ($responseSize !== null) {
+            $entry['response_size_bytes'] = $responseSize;
+        }
+        Lognitor::queueRequestLog($entry);
 
         return $response;
     }

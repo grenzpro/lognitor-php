@@ -128,11 +128,16 @@ Without `LOGNITOR_API_KEY` (local development, CI) the SDK stays off and sends n
 | `environment` | `null` | Environment |
 | `batch_size` | `25` | Logs per batch |
 | `flush_interval` | `5.0` | Not used by the PHP SDK: logs are sent every `batch_size` logs and when the process ends |
-| `max_retries` | `3` | Retry count |
+| `max_retries` | `3` | Retry count after a network or server error |
 | `min_level` | `null` | Minimum level to send |
 | `redact_patterns` | `[]` | PII patterns to redact |
 | `before_send` | `null` | Transform/filter callback |
 | `capture_global_errors` | `true` | Install PHP error and exception handlers (the Laravel integration turns this off; Laravel reports exceptions instead) |
+
+Over your plan's rate limit (requests a minute), logs stay queued and go out when the API takes them
+again. A script or queue worker waits up to 2 minutes for that when it ends. A web request waits at most
+7 seconds after its last line, so a very busy site can lose logs over the limit: a larger `batch_size`
+doesn't help there, since each page sends its own batch, but a higher `min_level` or plan does.
 
 ## More
 

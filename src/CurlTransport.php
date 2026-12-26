@@ -7,7 +7,7 @@ final class CurlTransport implements TransportInterface
     public function send(string $url, mixed $payload, array $headers): TransportResponse
     {
         $body = is_string($payload) ? $payload : Utils::safeJsonEncode($payload);
-        $allHeaders = ['Content-Type: application/json', 'User-Agent: lognitor-php/1.0.0'];
+        $allHeaders = ['Content-Type: application/json', 'User-Agent: lognitor-php/' . Enrichment::SDK_VERSION];
         foreach ($headers as $key => $value) {
             $allHeaders[] = "$key: $value";
         }

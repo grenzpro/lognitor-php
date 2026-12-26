@@ -13,6 +13,8 @@ class Client
 {
     private Config $config;
     private BatchBuffer $batchBuffer;
+    private BatchBuffer $requestLogs;
+    private bool $closed = false;
     private Breadcrumbs $breadcrumbs;
     /** @var array<string, mixed>|null */
     private ?array $user = null;
@@ -53,6 +55,16 @@ class Client
             fn(string $msg) => $this->debugLog($msg),
             fn(array $rates) => $this->sampleRates = $rates,
             fn() => $this->onAuthError(),
+        );
+        $this->requestLogs = new BatchBuffer(
+            $this->config,
+            $transport,
+            fn(string $msg) => $this->debugLog($msg),
+            null,
+            fn() => $this->onAuthError(),
+            '/ingest/requests',
+            'requests',
+            25,
         );
 
         if (!empty($options)) {
@@ -198,16 +210,12 @@ class Client
             }
             $this->dedupMap = [];
 
-            $stalls = 0;
-            while ($this->batchBuffer->length() > 0) {
-                $before = $this->batchBuffer->length();
-                $this->batchBuffer->flush();
-                if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3)
-                        break;
-                } else {
-                    $stalls = 0;
-                }
+            $this->sendAll($this->closed ? 0.0 : self::exitWait());
+            $unsent = $this->batchBuffer->waiting() + $this->requestLogs->waiting();
+            if ($unsent > 0) {
+                $message = "Lognitor: {$unsent} logs were not sent: the plan's rate limit is reached.";
+                // A website would write this for every page while it is over the limit
+                self::runsInConsole() ? $this->consoleWarn($message) : $this->debugLog($message);
             }
         } catch (\Throwable $e) {
             // swallow
@@ -581,20 +589,36 @@ class Client
         }
     }
 
+    /** Whether PHP runs a script or worker, and not a page somebody is waiting for. */
+    private static function runsInConsole(): bool
+    {
+        return in_array(PHP_SAPI, ['cli', 'phpdbg'], true);
+    }
+
+    /**
+     * How long the end of the process may wait for the plan's rate limit, in seconds. A web
+     * server's process has the next visitor to serve, so there it is short.
+     */
+    private static function exitWait(): float
+    {
+        return self::runsInConsole() ? 120.0 : 7.0;
+    }
+
+    private function sendAll(float $maxWait): void
+    {
+        $deadline = hrtime(true) / 1e9 + $maxWait;
+        $this->batchBuffer->sendAll($maxWait);
+        $this->requestLogs->sendAll(max(0.0, $deadline - hrtime(true) / 1e9));
+    }
+
+    /**
+     * Send everything queued. When the plan's rate limit is reached this doesn't wait: the logs
+     * stay queued, and go out later or when the process ends.
+     */
     public function flush(): void
     {
         try {
-            $stalls = 0;
-            while ($this->batchBuffer->length() > 0) {
-                $before = $this->batchBuffer->length();
-                $this->batchBuffer->flush();
-                if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3)
-                        break;
-                } else {
-                    $stalls = 0;
-                }
-            }
+            $this->sendAll(0.0);
         } catch (\Throwable $e) {
         }
     }
@@ -617,17 +641,8 @@ class Client
             }
             $this->dedupMap = [];
 
-            $stalls = 0;
-            while ($this->batchBuffer->length() > 0) {
-                $before = $this->batchBuffer->length();
-                $this->batchBuffer->flush();
-                if ($this->batchBuffer->length() >= $before) {
-                    if (++$stalls > 3)
-                        break;
-                } else {
-                    $stalls = 0;
-                }
-            }
+            $this->sendAll(self::exitWait());
+            $this->closed = !$this->isChild;
         } catch (\Throwable $e) {
         }
     }
@@ -656,6 +671,7 @@ class Client
             if (isset($options['api_key']) || isset($options['apiKey'])) {
                 $this->authWarned = false;
                 $this->batchBuffer->updateApiKey($this->config->apiKey);
+                $this->requestLogs->updateApiKey($this->config->apiKey);
             }
             if (isset($options['release_id']) || isset($options['releaseId'])) {
                 $this->releaseId = $this->config->releaseId;
@@ -750,6 +766,20 @@ class Client
 
     // --- Request logs ---
 
+    /**
+     * Queue one request log. Sent in batches of 25, and by flush(), shutdown() and when the
+     * process ends.
+     *
+     * @param array<string, mixed> $entry
+     */
+    public function queueRequestLog(array $entry): void
+    {
+        try {
+            $this->requestLogs->add($entry);
+        } catch (\Throwable $e) {
+        }
+    }
+
     /** @param list<array<string, mixed>> $entries */
     public function sendRequestLogs(array $entries): void
     {
@@ -759,6 +789,8 @@ class Client
                 ['requests' => $entries],
                 ['X-API-Key' => $this->config->apiKey],
             );
+        } catch (RateLimitedException $e) {
+            $this->requestLogs->putBack($entries, $e->wait);
         } catch (\Throwable $e) {
         }
     }

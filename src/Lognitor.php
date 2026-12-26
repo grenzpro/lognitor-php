@@ -139,6 +139,9 @@ final class Lognitor
 
     public static function addIntegration(IntegrationInterface $integration): void { self::getInstance()->addIntegration($integration); }
 
+    /** @param array<string, mixed> $entry */
+    public static function queueRequestLog(array $entry): void { self::getInstance()->queueRequestLog($entry); }
+
     /** @param list<array<string, mixed>> $entries */
     public static function sendRequestLogs(array $entries): void { self::getInstance()->sendRequestLogs($entries); }
 }

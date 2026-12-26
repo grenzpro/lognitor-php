@@ -434,6 +434,12 @@ Lognitor::shutdown(); // Flush and clean up
 // The SDK registers a shutdown function that auto-flushes on script end.
 ```
 
+Over the plan's rate limit (requests a minute per API key) the logs stay queued, at most `max_queue_size`
+of them. `flush()` doesn't wait: call it again later, or let the end of the process send them. There a
+script or queue worker waits up to 2 minutes for the limit, a web request at most 7 seconds; what can't be
+sent by then is lost, because nothing lives on between PHP requests. A daily or monthly limit is not tried
+again (`debug` shows it).
+
 ---
 
 ## Pause and Resume
