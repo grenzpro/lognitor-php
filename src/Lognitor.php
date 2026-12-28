@@ -49,9 +49,7 @@ final class Lognitor
                 }
 
                 // Replay buffered logs
-                foreach ($buffered as $entry) {
-                    self::$instance->log($entry['level'], $entry['message'], $entry['options'] ?? []);
-                }
+                self::$instance->replay($buffered);
 
                 return self::$instance;
             }
@@ -124,7 +122,7 @@ final class Lognitor
     public static function heartbeat(string $token): HeartbeatHandle { return self::getInstance()->heartbeat($token); }
 
     /** @param array<string, mixed> $options */
-    public static function submitFeedback(array $options): void { self::getInstance()->submitFeedback($options); }
+    public static function submitFeedback(array $options): bool { return self::getInstance()->submitFeedback($options); }
 
     /**
      * @param array<string, mixed> $options

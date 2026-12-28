@@ -12,7 +12,7 @@ namespace Lognitor;
 final class Enrichment
 {
     public const SDK_NAME = 'lognitor/lognitor';
-    public const SDK_VERSION = '1.1.4';
+    public const SDK_VERSION = '1.1.5';
 
     private static ?string $cachedHostname = null;
 

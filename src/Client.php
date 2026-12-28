@@ -31,7 +31,7 @@ class Client
     private array $preInitBuffer = [];
     /** @var array<string, float>|null */
     private ?array $sampleRates = null;
-    /** @var array<string, array{count: int, time: float}> */
+    /** @var array<string, array{id: string, count: int, time: float}> */
     private array $dedupMap = [];
     /** @var list<IntegrationInterface> */
     private array $integrations = [];
@@ -104,8 +104,22 @@ class Client
             $this->debugLog('Flushing ' . count($this->preInitBuffer) . ' pre-init logs');
             $buf = $this->preInitBuffer;
             $this->preInitBuffer = [];
-            foreach ($buf as $entry) {
-                $this->log($entry['level'], $entry['message'], $entry['options'] ?? []);
+            $this->replay($buf);
+        }
+    }
+
+    /**
+     * Logs from before init(), under the IDs that were returned then.
+     *
+     * @internal
+     * @param list<array<string, mixed>> $logs
+     */
+    public function replay(array $logs): void
+    {
+        foreach ($logs as $log) {
+            try {
+                $this->logInternal($log['level'], $log['message'], $log['options'], $log['id']);
+            } catch (\Throwable $e) {
             }
         }
     }
@@ -266,7 +280,7 @@ class Client
     }
 
     /** @param array<string, mixed> $options */
-    private function logInternal(string $level, string $message, array $options): string
+    private function logInternal(string $level, string $message, array $options, ?string $logId = null): string
     {
         if (!LogLevel::isValid($level)) {
             $this->consoleWarn("Lognitor: Invalid log level \"{$level}\"");
@@ -275,13 +289,13 @@ class Client
         if (!$this->config->enabled) {
             return '';
         }
+        $logId ??= Utils::uuid();
         if (!$this->initialized) {
-            $id = Utils::uuid();
             if (count($this->preInitBuffer) >= $this->config->maxQueueSize) {
                 array_shift($this->preInitBuffer); // never grow without bound before init
             }
-            $this->preInitBuffer[] = ['level' => $level, 'message' => $message, 'options' => $options];
-            return $id;
+            $this->preInitBuffer[] = ['level' => $level, 'message' => $message, 'options' => $options, 'id' => $logId];
+            return $logId;
         }
 
         // Min level
@@ -298,8 +312,6 @@ class Client
                 return '';
             }
         }
-
-        $logId = Utils::uuid();
 
         // Build error context
         $errorCtx = $options['error'] ?? null;
@@ -451,9 +463,9 @@ class Client
         if ($fp && in_array($level, ['error', 'fatal'], true)) {
             if (isset($this->dedupMap[$fp])) {
                 $this->dedupMap[$fp]['count']++;
-                return $logId;
+                return $this->dedupMap[$fp]['id'];
             }
-            $this->dedupMap[$fp] = ['count' => 0, 'time' => microtime(true)];
+            $this->dedupMap[$fp] = ['id' => $logId, 'count' => 0, 'time' => microtime(true)];
             // PHP doesn't have timers — dedup summary on shutdown
         }
 
@@ -470,7 +482,7 @@ class Client
 
         $this->debugLog("[{$level}] {$message}");
         $buf = $this->parentBuffer ?? $this->batchBuffer;
-        $buf->add($payload);
+        $buf->add(['event_id' => $logId] + $payload); // here, so that beforeSend and redaction can't lose it
         return $logId;
     }
 
@@ -703,21 +715,33 @@ class Client
 
     // --- Feedback ---
 
-    /** @param array<string, mixed> $options */
-    public function submitFeedback(array $options): void
+    /**
+     * Whether Lognitor took the feedback. Never throws.
+     *
+     * @param array<string, mixed> $options
+     */
+    public function submitFeedback(array $options): bool
     {
         try {
             $transport = $this->config->transport ?? new CurlTransport();
-            $transport->send("{$this->config->apiUrl}/feedback", [
+            $status = $transport->send("{$this->config->apiUrl}/feedback", [
                 'event_id' => $options['event_id'] ?? $options['eventId'] ?? '',
                 'name' => $options['name'] ?? null,
                 'email' => $options['email'] ?? null,
                 'comments' => $options['comments'] ?? '',
                 'url' => $options['url'] ?? null,
                 'screenshot' => $options['screenshot'] ?? null,
-            ], ['X-API-Key' => $this->config->apiKey]);
+            ], ['X-API-Key' => $this->config->apiKey])->status;
+            if ($status >= 200 && $status < 300) {
+                return true;
+            }
+            $this->consoleWarn($status === 0
+                ? 'Lognitor: The feedback could not be sent: no answer.'
+                : "Lognitor: The feedback was not accepted (HTTP {$status}).");
         } catch (\Throwable $e) {
+            $this->consoleWarn("Lognitor: The feedback could not be sent: {$e->getMessage()}");
         }
+        return false;
     }
 
     // --- Release ---

@@ -283,6 +283,8 @@ Lognitor::submitFeedback([
 ]);
 ```
 
+It returns `true` when the feedback was sent, and `false` when it was not; the PHP error log says why.
+
 ---
 
 ## Release Tracking
