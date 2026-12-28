@@ -86,7 +86,7 @@ $client = Lognitor::init([
 | `min_level`        | `string \| null` | `null`                            | Minimum log level.                                |
 | `enabled`          | `bool`           | `true`                            | Master switch.                                    |
 | `auto_truncate`    | `bool`           | `false`                           | Truncate instead of dropping oversized logs.      |
-| `max_breadcrumbs`  | `int`            | `100`                             | Max breadcrumbs.                                  |
+| `max_breadcrumbs`  | `int`            | `100`                             | Max breadcrumbs. `0` or less keeps none.          |
 | `debug`            | `bool`           | `false`                           | Print SDK debug messages.                         |
 | `redact_patterns`  | `string[]`       | `[]`                              | Built-in: `email`, `creditCard`, `ssn`, `bearer`. |
 | `scrub_url_params` | `string[]`       | `[...]`                           | Query params to scrub from URLs.                  |

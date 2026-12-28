@@ -17,10 +17,11 @@ final class Breadcrumbs
     private int $pos = 0;
     private int $count = 0;
 
+    /** @param int $maxSize How many to keep; 0 or less keeps none. */
     public function __construct(int $maxSize = 100)
     {
-        $this->maxSize = $maxSize;
-        $this->buffer = array_fill(0, $maxSize, null);
+        $this->maxSize = max(0, $maxSize);
+        $this->buffer = array_fill(0, $this->maxSize, null);
     }
 
     /** @param array<string, mixed> $data */
@@ -32,6 +33,9 @@ final class Breadcrumbs
         ?array $data = null,
         ?string $timestamp = null,
     ): void {
+        if ($this->maxSize === 0) {
+            return;
+        }
         $crumb = [
             'type' => $type,
             'category' => $category,
