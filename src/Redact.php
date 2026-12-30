@@ -19,7 +19,24 @@ final class Redact
         'ssn' => '/\b\d{3}-\d{2}-\d{4}\b/',
     ];
 
-    /** @param list<string> $patterns */
+    /**
+     * Fields the package fills in itself: without the time, the API can't take the log. And the user's email,
+     * which is sent on purpose.
+     */
+    private const OWN_FIELDS = '/^(?:level|timestamp|breadcrumbs\[\d+\]\.(?:level|timestamp)|_sdk\..+|user\.email)$/D';
+
+    /**
+     * They connect a log with its session, request, release and error. Digits in one can look like a card number,
+     * so one of the form that packages make stays as it is. Any other can be a personal detail.
+     */
+    private const ID_FIELDS = ['session_id', 'request_id', 'release_id', 'fingerprint'];
+    private const GENERATED_ID = '/^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{64})$/D';
+
+    /**
+     * Redact every text in $obj, except OWN_FIELDS and generated IDs.
+     *
+     * @param list<string> $patterns
+     */
     public static function redactPayload(mixed $obj, array $patterns, string $path = ''): mixed
     {
         if (empty($patterns)) {
@@ -46,11 +63,14 @@ final class Redact
         return $result;
     }
 
-    /** @param list<string> $regexes */
-    private static function deep(mixed $obj, array $regexes, string $path): mixed
+    /**
+     * @param list<string> $regexes
+     * @param list<string> $parents IDs of the references that lead here
+     */
+    private static function deep(mixed $obj, array $regexes, string $path, array $parents = []): mixed
     {
         if (is_string($obj)) {
-            if ($path === 'user.email') {
+            if (preg_match(self::OWN_FIELDS, $path) || (in_array($path, self::ID_FIELDS, true) && preg_match(self::GENERATED_ID, $obj))) {
                 return $obj;
             }
             foreach ($regexes as $rx) {
@@ -58,12 +78,22 @@ final class Redact
             }
             return $obj;
         }
+        if (is_object($obj)) {
+            $sent = json_decode(Utils::safeJsonEncode($obj), true);
+            $redacted = self::deep($sent, $regexes, $path);
+            return $redacted === $sent ? $obj : $redacted;
+        }
         if (is_array($obj)) {
             $result = [];
             $isList = $obj === [] || array_keys($obj) === range(0, count($obj) - 1);
             foreach ($obj as $k => $v) {
                 $childPath = $isList ? "{$path}[{$k}]" : ($path ? "{$path}.{$k}" : (string)$k);
-                $result[$k] = self::deep($v, $regexes, $childPath);
+                $reference = \ReflectionReference::fromArrayElement($obj, $k)?->getId();
+                if ($reference !== null && in_array($reference, $parents, true)) {
+                    $result[$k] = '[Circular]';
+                    continue;
+                }
+                $result[$k] = self::deep($v, $regexes, $childPath, $reference === null ? $parents : [...$parents, $reference]);
             }
             return $result;
         }
