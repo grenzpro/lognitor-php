@@ -11,6 +11,8 @@ namespace Lognitor;
 
 class Client
 {
+    private const REPEAT_SECONDS = 5.0;
+
     private Config $config;
     private BatchBuffer $batchBuffer;
     private BatchBuffer $requestLogs;
@@ -31,8 +33,12 @@ class Client
     private array $preInitBuffer = [];
     /** @var array<string, float>|null */
     private ?array $sampleRates = null;
-    /** @var array<string, array{id: string, count: int, time: float}> */
-    private array $dedupMap = [];
+    /**
+     * Errors sent in the last 5 seconds and what came of them since, oldest first. Children share it.
+     *
+     * @var \ArrayObject<string, array{id: string, since: float, count: int, last: array<string, mixed>}>
+     */
+    private \ArrayObject $repeats;
     /** @var list<IntegrationInterface> */
     private array $integrations = [];
     private bool $authWarned = false;
@@ -47,6 +53,7 @@ class Client
         $this->config = new Config($options);
         $this->breadcrumbs = new Breadcrumbs($this->config->maxBreadcrumbs);
         $this->releaseId = $this->config->releaseId;
+        $this->repeats = new \ArrayObject();
 
         $transport = $this->config->transport ?? new CurlTransport(self::runsInConsole() ? 10 : 5);
         $this->batchBuffer = new BatchBuffer(
@@ -213,17 +220,7 @@ class Client
                 ]);
             }
 
-            // Send dedup summary logs for suppressed duplicates
-            foreach ($this->dedupMap as $fp => $entry) {
-                if ($entry['count'] > 0) {
-                    $this->log('error', 'Deduplicated error summary', [
-                        'fingerprint' => $fp,
-                        'metadata' => ['dedupCount' => $entry['count']],
-                    ]);
-                }
-            }
-            $this->dedupMap = [];
-
+            $this->sendRepeats(true);
             $this->sendAll($this->closed ? 0.0 : self::exitWait(), !$this->closed);
             $down = $this->batchBuffer->unreachable() || $this->requestLogs->unreachable();
             $unsent = 0;
@@ -458,17 +455,50 @@ class Client
             $payload = $result;
         }
 
-        // Dedup
-        $fp = $payload['fingerprint'] ?? null;
-        if ($fp && in_array($level, ['error', 'fatal'], true)) {
-            if (isset($this->dedupMap[$fp])) {
-                $this->dedupMap[$fp]['count']++;
-                return $this->dedupMap[$fp]['id'];
+        /** @var array<string, mixed> $payload */
+        $payload = ['event_id' => $logId] + $payload; // here, so that beforeSend and redaction can't lose it
+
+        // An error is sent once. Its repeats in the next 5 seconds are only counted, and then the last
+        // of them is sent with their number.
+        $this->sendRepeats();
+        if (!empty($payload['fingerprint']) && in_array($level, ['error', 'fatal'], true)) {
+            $key = Utils::safeJsonEncode([$payload['fingerprint'], $level, $payload['service'] ?? null]);
+            $sent = $this->repeats[$key] ?? null;
+            if ($sent !== null) {
+                $this->repeats[$key] = ['id' => $sent['id'], 'since' => $sent['since'], 'count' => $sent['count'] + 1, 'last' => $payload];
+                return $sent['id'];
             }
-            $this->dedupMap[$fp] = ['id' => $logId, 'count' => 0, 'time' => microtime(true)];
-            // PHP doesn't have timers — dedup summary on shutdown
+            $this->repeats[$key] = ['id' => $logId, 'since' => BatchBuffer::now(), 'count' => 0, 'last' => []];
         }
 
+        $this->debugLog("[{$level}] {$message}");
+        return $this->enqueue($payload) ? $logId : '';
+    }
+
+    /**
+     * Send the repeats of the errors that are older than 5 seconds, or of all. PHP has no timers, so this
+     * runs with every log and flush(), and at the end of the process.
+     */
+    private function sendRepeats(bool $all = false): void
+    {
+        $due = [];
+        foreach ($this->repeats->getArrayCopy() as $key => $sent) {
+            if (!$all && BatchBuffer::now() - $sent['since'] < self::REPEAT_SECONDS) {
+                break; // The others are newer
+            }
+            unset($this->repeats[$key]);
+            if ($sent['count'] > 0) {
+                $due[] = ['metadata' => ['dedupCount' => $sent['count']] + (array) ($sent['last']['metadata'] ?? [])] + $sent['last'];
+            }
+        }
+        foreach ($due as $log) {
+            $this->enqueue($log);
+        }
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function enqueue(array $payload): bool
+    {
         // Size check
         $size = Utils::safeJsonSize($payload);
         if ($size > 262144) {
@@ -476,14 +506,43 @@ class Client
                 $payload = Truncate::smartTruncate($payload);
             } else {
                 $this->consoleError("Lognitor: Log too large ({$size} bytes), dropping");
-                return '';
+                return false;
             }
         }
 
-        $this->debugLog("[{$level}] {$message}");
-        $buf = $this->parentBuffer ?? $this->batchBuffer;
-        $buf->add(['event_id' => $logId] + $payload); // here, so that beforeSend and redaction can't lose it
-        return $logId;
+        $payload = self::asObjects($payload, ['metadata', 'request', 'error', 'user', 'perf', 'deploy', 'trace', 'device']);
+        if (is_array($payload['request'] ?? null)) {
+            $payload['request'] = self::asObjects($payload['request'], ['headers']);
+        }
+        foreach (is_array($payload['breadcrumbs'] ?? null) ? $payload['breadcrumbs'] : [] as $i => $crumb) {
+            if (is_array($crumb)) {
+                $payload['breadcrumbs'][$i] = self::asObjects($crumb, ['data']);
+            }
+        }
+
+        ($this->parentBuffer ?? $this->batchBuffer)->add($payload);
+        return true;
+    }
+
+    /**
+     * An array that is empty or a list becomes a list in JSON. Where the API expects an object, it
+     * refused the log.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $fields
+     * @return array<string, mixed>
+     */
+    private static function asObjects(array $data, array $fields): array
+    {
+        foreach ($fields as $field) {
+            $value = $data[$field] ?? null;
+            if ($value === []) {
+                unset($data[$field]);
+            } elseif (is_array($value) && array_values($value) === $value) {
+                $data[$field] = (object) $value;
+            }
+        }
+        return $data;
     }
 
     /** @param array<string, mixed> $options */
@@ -644,6 +703,7 @@ class Client
     public function flush(): void
     {
         try {
+            $this->sendRepeats();
             $this->sendAll(0.0);
         } catch (\Throwable $e) {
         }
@@ -656,17 +716,7 @@ class Client
                 $i->teardown();
             }
 
-            // Flush dedup summaries
-            foreach ($this->dedupMap as $fp => $entry) {
-                if ($entry['count'] > 0) {
-                    $this->log('error', 'Deduplicated error summary', [
-                        'fingerprint' => $fp,
-                        'metadata' => ['dedupCount' => $entry['count']],
-                    ]);
-                }
-            }
-            $this->dedupMap = [];
-
+            $this->sendRepeats(true);
             $this->sendAll(self::exitWait(), !$this->isChild);
             $this->closed = !$this->isChild;
         } catch (\Throwable $e) {

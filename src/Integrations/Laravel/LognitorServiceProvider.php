@@ -60,7 +60,7 @@ class LognitorServiceProvider extends \Illuminate\Support\ServiceProvider
         }
 
         $this->reportExceptions();
-        $this->flushAfterQueueJobs();
+        $this->flushInQueueWorkers();
     }
 
     private function reportExceptions(): void
@@ -90,7 +90,7 @@ class LognitorServiceProvider extends \Illuminate\Support\ServiceProvider
         });
     }
 
-    private function flushAfterQueueJobs(): void
+    private function flushInQueueWorkers(): void
     {
         if (!$this->app->bound('events')) {
             return;
@@ -99,6 +99,7 @@ class LognitorServiceProvider extends \Illuminate\Support\ServiceProvider
             [
                 'Illuminate\Queue\Events\JobProcessed',
                 'Illuminate\Queue\Events\JobFailed',
+                'Illuminate\Queue\Events\Looping', // also while it waits for jobs: repeats of an error may be due
             ],
             static function (): void {
                 try {

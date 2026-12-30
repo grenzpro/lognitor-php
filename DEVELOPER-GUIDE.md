@@ -195,6 +195,14 @@ try {
 // Fatal errors are captured via register_shutdown_function.
 ```
 
+### Repeated errors
+
+An error that happens again within 5 seconds isn't sent each time. The first one is sent as usual, and its
+repeats as one log: the last of them, with their number in `metadata.dedupCount`. Lognitor counts every
+one: 100 equal errors in that time are 100 on the Errors page, and 2 logs in your plan's usage.
+In a script or web request the repeats are sent when it ends, or with the first log or `flush()` after the
+5 seconds. In a Laravel queue worker they are also sent between jobs.
+
 ---
 
 ## Breadcrumbs
