@@ -45,7 +45,6 @@ $client = Lognitor::init([
 
     // Batching
     'batch_size' => 25,
-    'flush_interval' => 5.0,
     'max_queue_size' => 1000,
 
     // Retry
@@ -80,7 +79,7 @@ $client = Lognitor::init([
 | `environment`      | `string`         | `null`                            | Environment label.                                |
 | `version`          | `string`         | `null`                            | App version.                                      |
 | `batch_size`       | `int`            | `25`                              | Logs per batch.                                   |
-| `flush_interval`   | `float`          | `5.0`                             | Auto-flush interval in seconds.                   |
+| `flush_interval`   | `float`          | `5.0`                             | Not used by the PHP SDK: logs are sent every `batch_size` logs and when the process ends. |
 | `max_retries`      | `int`            | `3`                               | Quick retries after a network or server error; then one every 30 seconds.                  |
 | `max_queue_size`   | `int`            | `1000`                            | Maximum logs held in memory.                      |
 | `min_level`        | `string \| null` | `null`                            | Minimum log level.                                |
@@ -419,7 +418,8 @@ define('LOGNITOR_ENVIRONMENT', 'production');
 
 ## PSR-3 Logger
 
-Use Lognitor as a PSR-3 compatible logger:
+Use Lognitor as a PSR-3 logger. With `psr/log` installed, as in Laravel and Symfony, it is a
+`Psr\Log\LoggerInterface`, so you can pass it to any library that asks for one:
 
 ```php
 use Lognitor\PsrLogger;
@@ -430,8 +430,11 @@ $logger->info('Order created', ['order_id' => 'ord_123']);
 $logger->error('Payment failed', [
     'exception' => new \RuntimeException('Card declined'),
 ]);
-$logger->warning('Cache miss', ['key' => 'user:456']);
+$logger->warning('Cache miss for {key}', ['key' => 'user:456']); // Cache miss for user:456
 ```
+
+Placeholders in the message are filled in from the context, which is sent as metadata as well. An unknown
+level is sent as `info`.
 
 ---
 

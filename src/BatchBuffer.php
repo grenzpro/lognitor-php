@@ -42,6 +42,10 @@ final class BatchBuffer
     private $onSampleRates;
     /** @var callable|null */
     private $onAuthError;
+    /** @var callable|null */
+    private $onRejected;
+    /** @var array<string, true> */
+    private array $warnedCodes = [];
 
     public function __construct(
         Config $config,
@@ -49,6 +53,7 @@ final class BatchBuffer
         callable $debugLog,
         ?callable $onSampleRates = null,
         ?callable $onAuthError = null,
+        ?callable $onRejected = null,
         string $path = '/ingest',
         string $itemsKey = 'logs',
         ?int $batchSize = null,
@@ -58,6 +63,7 @@ final class BatchBuffer
         $this->debugLog = $debugLog;
         $this->onSampleRates = $onSampleRates;
         $this->onAuthError = $onAuthError;
+        $this->onRejected = $onRejected;
         $this->path = $path;
         $this->itemsKey = $itemsKey;
         $this->batchSize = $batchSize ?? $config->batchSize;
@@ -216,6 +222,7 @@ final class BatchBuffer
             $response = $this->request($url, $payload, $headers);
             $this->failures = 0;
             $this->tookOthers = true;
+            $this->reportRejected($response);
             $sr = $response->headers['x-lognitor-sample-rates'] ?? null;
             if ($sr && $this->onSampleRates) {
                 try {
@@ -228,6 +235,30 @@ final class BatchBuffer
             $this->putBack($batch, $e, $start, self::now() - $began);
         } catch (\Throwable $e) {
             ($this->debugLog)('Batch of ' . count($batch) . " {$this->itemsKey} dropped ({$e->getMessage()})");
+        }
+    }
+
+    /**
+     * The API takes a batch with 2xx even when it turns some entries away, listing them in "rejected"
+     * and "errors": say so (debug log every time, warning once per code in this process) instead of
+     * treating the batch as delivered.
+     */
+    private function reportRejected(TransportResponse $response): void
+    {
+        $rejected = is_array($response->body) ? ($response->body['rejected'] ?? null) : null;
+        if (!is_int($rejected) || $rejected <= 0) {
+            return;
+        }
+        $first = $response->body['errors'][0] ?? null;
+        $code = is_string($first['code'] ?? null) ? $first['code'] : 'REJECTED';
+        $reason = is_string($first['message'] ?? null) ? "{$code}: {$first['message']}" : $code;
+        $what = $rejected . ($this->itemsKey === 'logs' ? ' log' : ' request log') . ($rejected === 1 ? '' : 's');
+        ($this->debugLog)("The API rejected {$what} ({$reason})");
+        if (!isset($this->warnedCodes[$code])) {
+            $this->warnedCodes[$code] = true;
+            if ($this->onRejected) {
+                ($this->onRejected)("Lognitor: the API rejected {$what} ({$reason}). Further {$code} rejections are only shown with 'debug' => true.");
+            }
         }
     }
 

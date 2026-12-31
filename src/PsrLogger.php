@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace Lognitor;
 
+/**
+ * The messages have no type here, because psr/log 1 has none and psr/log 2 and 3 allow that:
+ * it's a string or an object with __toString().
+ */
 final class PsrLogger implements LoggerInterface
 {
     private Client $client;
@@ -18,47 +22,47 @@ final class PsrLogger implements LoggerInterface
         $this->client = $client ?? Lognitor::getInstance();
     }
 
-    public function emergency(string|\Stringable $message, array $context = []): void
+    public function emergency($message, array $context = []): void
     {
-        $this->client->fatal((string)$message, $this->buildOptions($context));
+        $this->client->fatal(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function alert(string|\Stringable $message, array $context = []): void
+    public function alert($message, array $context = []): void
     {
-        $this->client->fatal((string)$message, $this->buildOptions($context));
+        $this->client->fatal(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function critical(string|\Stringable $message, array $context = []): void
+    public function critical($message, array $context = []): void
     {
-        $this->client->fatal((string)$message, $this->buildOptions($context));
+        $this->client->fatal(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function error(string|\Stringable $message, array $context = []): void
+    public function error($message, array $context = []): void
     {
-        $this->client->error((string)$message, $this->buildOptions($context));
+        $this->client->error(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function warning(string|\Stringable $message, array $context = []): void
+    public function warning($message, array $context = []): void
     {
-        $this->client->warn((string)$message, $this->buildOptions($context));
+        $this->client->warn(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function notice(string|\Stringable $message, array $context = []): void
+    public function notice($message, array $context = []): void
     {
-        $this->client->info((string)$message, $this->buildOptions($context));
+        $this->client->info(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function info(string|\Stringable $message, array $context = []): void
+    public function info($message, array $context = []): void
     {
-        $this->client->info((string)$message, $this->buildOptions($context));
+        $this->client->info(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function debug(string|\Stringable $message, array $context = []): void
+    public function debug($message, array $context = []): void
     {
-        $this->client->debug((string)$message, $this->buildOptions($context));
+        $this->client->debug(self::text($message, $context), $this->buildOptions($context));
     }
 
-    public function log(mixed $level, string|\Stringable $message, array $context = []): void
+    public function log($level, $message, array $context = []): void
     {
         $mapped = match ((string)$level) {
             'emergency', 'alert', 'critical' => 'fatal',
@@ -68,7 +72,41 @@ final class PsrLogger implements LoggerInterface
             'debug' => 'debug',
             default => 'info',
         };
-        $this->client->log($mapped, (string)$message, $this->buildOptions($context));
+        $this->client->log($mapped, self::text($message, $context), $this->buildOptions($context));
+    }
+
+    /**
+     * The message with its {placeholders} filled in from the context. One without a value that can
+     * be written as text stays as it is; the context is sent as metadata as well.
+     *
+     * @param string|\Stringable $message
+     * @param mixed[] $context
+     */
+    private static function text($message, array $context): string
+    {
+        $message = (string)$message;
+        if (!str_contains($message, '{')) {
+            return $message;
+        }
+        $values = [];
+        foreach ($context as $key => $value) {
+            if (!str_contains($message, "{{$key}}")) {
+                continue;
+            }
+            try {
+                $values["{{$key}}"] = match (true) {
+                    $value === null, is_bool($value) => (string)json_encode($value),
+                    is_scalar($value) => (string)$value,
+                    $value instanceof \Throwable => $value->getMessage(),
+                    $value instanceof \DateTimeInterface => $value->format(\DateTimeInterface::ATOM),
+                    $value instanceof \Stringable => (string)$value,
+                    default => "{{$key}}",
+                };
+            } catch (\Throwable $e) {
+                // An object that can't be written as text
+            }
+        }
+        return strtr($message, $values);
     }
 
     /**

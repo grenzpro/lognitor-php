@@ -9,7 +9,7 @@
     "ext-json": "*"
   },
   "suggest": {
-    "psr/log": "For PSR-3 LoggerInterface type-hints in your IDE (the SDK bundles its own implementation)",
+    "psr/log": "Makes Lognitor\\PsrLogger a Psr\\Log\\LoggerInterface (any version)",
     "laravel/framework": "For Laravel integration (ServiceProvider, Middleware, Artisan command)",
     "symfony/framework-bundle": "For Symfony integration"
   },

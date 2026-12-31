@@ -150,7 +150,7 @@ doesn't answer; its logs are then lost.
 - Timers: `$t = Lognitor::startTimer(); $t->end('Done');`
 - Heartbeat: `Lognitor::heartbeat('token')->wrap(fn() => job())`
 - Releases: `Lognitor::registerRelease(['version' => '2.0'])`
-- PSR-3 logger: `new \Lognitor\PsrLogger()`
+- PSR-3 logger: `new \Lognitor\PsrLogger()`, a `Psr\Log\LoggerInterface` when `psr/log` is installed
 - Symfony: `LognitorBundle` available
 - WordPress: Plugin included
 

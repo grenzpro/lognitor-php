@@ -62,6 +62,7 @@ class Client
             fn(string $msg) => $this->debugLog($msg),
             fn(array $rates) => $this->sampleRates = $rates,
             fn() => $this->onAuthError(),
+            fn(string $msg) => $this->consoleWarn($msg),
         );
         $this->requestLogs = new BatchBuffer(
             $this->config,
@@ -69,6 +70,7 @@ class Client
             fn(string $msg) => $this->debugLog($msg),
             null,
             fn() => $this->onAuthError(),
+            fn(string $msg) => $this->consoleWarn($msg),
             '/ingest/requests',
             'requests',
             25,
